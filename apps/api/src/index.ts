@@ -1,3 +1,4 @@
+import net from "node:net";
 import { runStartupBootstrap } from "./bootstrap.js";
 import { buildServer } from "./server.js";
 import { ensureEgressProxyForMultitenant } from "./services/egress-proxy-bootstrap.js";
@@ -44,9 +45,15 @@ async function main() {
     console.log(`[shutdown] ${signal}: ${running()} agent run(s), ${backgroundCount()} background task(s)`);
     const idle = await waitUntilIdle(() => running() > 0 || hasRunningCadJobs() || backgroundCount() > 0, limitMs);
     console.log(idle ? "[shutdown] idle, closing" : "[shutdown] time is up, closing with work still running");
-    // Event streams never end by themselves.
-    setTimeout(() => process.exit(0), 15_000).unref();
-    await server.close();
+    // Stop accepting, but let answers that are still being sent arrive whole:
+    // http.Server.close() would also drop connections with unsent bytes.
+    // Event streams never end by themselves, so the wait has a limit.
+    await new Promise<void>((resolve) => {
+      net.Server.prototype.close.call(server.server, () => resolve());
+      setTimeout(resolve, 10_000);
+    });
+    setTimeout(() => process.exit(0), 5_000).unref();
+    await server.close().catch(() => {});
     process.exit(0);
   };
   process.on("SIGTERM", (signal) => void stop(signal));

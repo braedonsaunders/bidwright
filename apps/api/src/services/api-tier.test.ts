@@ -6,6 +6,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import {
   backgroundCount, beginDrain, endDrainForTest, needsAgentTier, registerApiTier, resolveApiTier, startsNewWork, trackBackground, waitUntilIdle,
 } from "./api-tier.js";
+import { ensureEgressProxyForMultitenant } from "./egress-proxy-bootstrap.js";
 
 const freePort = () => new Promise<number>((resolve) => {
   const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
@@ -103,4 +104,15 @@ test("shutdown waits for background work, up to a limit", async () => {
   assert.equal(await waitUntilIdle(() => backgroundCount() > 0, 60, 10), false);
   finish();
   assert.equal(await waitUntilIdle(() => backgroundCount() > 0, 500, 10), true);
+});
+
+test("the agents' network filter stays up while their runs finish", async (t) => {
+  const before = { ...process.env };
+  t.after(() => { process.env = before; });
+  Object.assign(process.env, { BIDWRIGHT_MODE: "server", BIDWRIGHT_MULTITENANT: "true" });
+  const listeners = process.listenerCount("SIGTERM");
+  const proxy = await ensureEgressProxyForMultitenant({ apiBaseUrl: "http://localhost:3001" });
+  t.after(() => proxy?.close());
+  assert.ok(proxy);
+  assert.equal(process.listenerCount("SIGTERM"), listeners, "only src/index.ts decides what a stop signal does");
 });
