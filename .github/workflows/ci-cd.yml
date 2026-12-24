@@ -16,7 +16,7 @@ jobs:
   # publish + deploy jobs so a README-only push doesn't rebuild images
   # or redeploy prod.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
@@ -39,7 +39,7 @@ jobs:
               - '!scripts/launcher/**'
 
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
       reference-search-db:
@@ -314,7 +314,7 @@ jobs:
         run: docker compose -f scripts/launcher/docker-compose.yml config > /dev/null
 
   verify-cad:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -345,7 +345,7 @@ jobs:
       - verify-cad
       - verify
       - changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     if: >
       (github.event_name == 'workflow_dispatch' ||
@@ -416,7 +416,7 @@ jobs:
       - verify
       - publish
       - changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     if: >
       (github.event_name == 'workflow_dispatch' ||
