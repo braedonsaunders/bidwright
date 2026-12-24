@@ -1,0 +1,34 @@
+# Background jobs from the Redis queue. Two copies share them.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, labels: {app: worker}}
+spec:
+  replicas: 2
+  strategy: {rollingUpdate: {maxUnavailable: 1, maxSurge: 1}}
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 300  # finish the job in hand
+      # Over physical machines first, then over nodes.
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: worker}}}
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: worker}}}
+      containers:
+        - name: worker
+          image: bidwright-worker
+          workingDir: /app/apps/worker
+          command: [node, --import, tsx, src/index.ts]
+          envFrom: [{configMapRef: {name: bidwright}}, {secretRef: {name: bidwright}}]
+          env: [{name: DATA_DIR, value: /data}]
+          resources: {requests: {cpu: 100m, memory: 384Mi}, limits: {memory: 1536Mi}}
+          securityContext: {allowPrivilegeEscalation: false}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: data}}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: worker}
+spec: {maxUnavailable: 1, selector: {matchLabels: {app: worker}}}

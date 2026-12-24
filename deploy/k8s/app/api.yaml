@@ -1,0 +1,52 @@
+# Everything except the AI runs. Any copy can answer any request.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api, labels: {app: api}}
+spec:
+  replicas: 3
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  minReadySeconds: 5
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 180
+      # Over physical machines first, then over nodes.
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: api}}}
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: api}}}
+      containers:
+        - name: api
+          image: bidwright-api
+          workingDir: /app/apps/api
+          command: [node, --import, tsx, src/index.ts]
+          envFrom: [{configMapRef: {name: bidwright}}, {configMapRef: {name: bidwright-release}}, {secretRef: {name: bidwright}}]
+          env:
+            - {name: API_PORT, value: "3001"}
+            - {name: DATA_DIR, value: /data}
+            - {name: BIDWRIGHT_API_TIER, value: api}
+            - {name: BIDWRIGHT_AGENTS_URL, value: "http://agents:3001"}
+            - {name: BIDWRIGHT_SKIP_BOOTSTRAP_MIGRATIONS, value: "1"}
+            - {name: BIDWRIGHT_DRAIN_SECONDS, value: "140"}  # uploads still being read
+          ports: [{name: http, containerPort: 3001}]
+          # Give load balancers time to stop sending before the app starts to leave.
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          startupProbe: {httpGet: {path: /health, port: http}, periodSeconds: 2, timeoutSeconds: 5, failureThreshold: 90}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 2}
+          livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 20, timeoutSeconds: 10, failureThreshold: 6}
+          resources: {requests: {cpu: 250m, memory: 768Mi}, limits: {memory: 4Gi}}
+          securityContext: {allowPrivilegeEscalation: false}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api}
+spec: {selector: {app: api}, ports: [{name: http, port: 3001, targetPort: http}]}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: api}
+spec: {maxUnavailable: 1, selector: {matchLabels: {app: api}}}

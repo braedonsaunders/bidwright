@@ -26,6 +26,7 @@ interface Job {
 	preview: CadPart[] | null;
 }
 const jobs = new Map<string, Job>();
+export const hasRunningCadJobs = () => [...jobs.values()].some((job) => job.status === "running");
 const sameScope = (a: Scope, b: Scope) =>
 	a.userId === b.userId &&
 	a.organizationId === b.organizationId &&
