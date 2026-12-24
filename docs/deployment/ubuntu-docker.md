@@ -80,3 +80,13 @@ docker compose -f docker-compose.prod.yml up -d --build api web worker
 - Once the server move is stable, the next infrastructure improvement should be creating a real Prisma migration baseline and switching production deploys away from `db push`.
 
 For the GitHub Actions release/deploy flow, see [github-actions-docker.md](./github-actions-docker.md).
+
+## AI sandbox: user namespaces
+
+Agents run inside [bubblewrap](https://github.com/containers/bubblewrap), which needs unprivileged user namespaces.
+Ubuntu 23.10 and later restrict them. If the API stops at startup with a `ProcessSandboxError`, allow them on the host:
+
+```bash
+echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-bidwright-userns.conf
+sudo sysctl --system
+```

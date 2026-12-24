@@ -24,4 +24,14 @@ ConfigMap, both named `bidwright`:
 Apply `migrate`, wait for the Job, then apply `app`. With Flux: one OCIRepository and two Kustomizations, where
 `app` has `dependsOn: migrate`. To go back a release, pin the OCIRepository to the earlier tag.
 
-The namespace must allow privileged pods, because `agents` builds sandboxes.
+`agents` runs with unconfined seccomp and AppArmor profiles, so the namespace must allow that (Pod Security level
+`privileged`). It needs no added capabilities. Ubuntu 23.10 and later also restrict user namespaces for unconfined
+programs: load this profile on the nodes and set it as the container's `Localhost` AppArmor profile.
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+profile ai-sandbox-host flags=(unconfined) {
+  userns,
+}
+```

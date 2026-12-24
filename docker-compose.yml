@@ -34,10 +34,10 @@ services:
       context: .
       dockerfile: Dockerfile.api
     restart: unless-stopped
-    # Bubblewrap is setuid inside the trusted image, so the API container does
-    # not receive CAP_SYS_ADMIN. Relaxed syscall profiles are still required
-    # for namespace/mount setup; the sandbox drops all capabilities before
-    # exec'ing the agent child.
+    # Bubblewrap builds each agent sandbox in a user namespace, so the API
+    # container needs no CAP_SYS_ADMIN. Relaxed syscall profiles are still
+    # required for namespace/mount setup, and the host must allow user
+    # namespaces (docs/deployment/ubuntu-docker.md).
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined

@@ -29,9 +29,9 @@ spec:
           image: bidwright-api
           workingDir: /app/apps/api
           command: [node, --import, tsx, src/index.ts]
-          # For the bubblewrap sandbox around every agent. The api copies don't get these rights.
+          # The bubblewrap sandbox around every agent makes user namespaces and mounts, which the default profiles
+          # block. It needs no added capabilities.
           securityContext:
-            capabilities: {add: [SYS_ADMIN, NET_ADMIN, SYS_PTRACE]}
             seccompProfile: {type: Unconfined}
             appArmorProfile: {type: Unconfined}
           envFrom: [{configMapRef: {name: bidwright}}, {configMapRef: {name: bidwright-release}}, {secretRef: {name: bidwright}}]
