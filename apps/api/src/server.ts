@@ -138,6 +138,7 @@ import { registerCliRoutes } from "./routes/cli-routes.js";
 import { referenceBookPages, searchReferenceBookPages } from "./services/reference-book-pages.js";
 import { buildEstimatorSearchProfile, rankEstimatorSearchItems } from "./services/estimator-search.js";
 import { registerReviewRoutes } from "./routes/review-routes.js";
+import { registerApiTier, resolveApiTier, trackBackground } from "./services/api-tier.js";
 import { estimateRoutes } from "./routes/estimate-routes.js";
 import { catalogRoutes } from "./routes/catalog-routes.js";
 import { assemblyRoutes } from "./routes/assembly-routes.js";
@@ -2021,7 +2022,7 @@ async function startPackageIngestForProject(
   }
 
   // Run ingestion asynchronously — return immediately so the UI can redirect
-  store.ingestUploadedPackage(multipartUpload.packageId).then(async (outcome) => {
+  void trackBackground(store.ingestUploadedPackage(multipartUpload.packageId).then(async (outcome) => {
     // Write ingestion results to agent memory so the AI drawer can display them
     try {
       const docs = outcome.documents ?? [];
@@ -2044,7 +2045,7 @@ async function startPackageIngestForProject(
     } catch {}
   }).catch((err) => {
     console.error(`[ingestion] Package ${multipartUpload.packageId} failed:`, err);
-  });
+  }));
 
   return placeholderDocIds;
 }
@@ -2141,6 +2142,8 @@ export function buildServer() {
     // expansion). Caps high enough for 8 phone-quality JPEGs while
     // still keeping a guard against runaway uploads.
     bodyLimit: 64 * 1024 * 1024,
+    // Answer requests that arrive while closing instead of turning them away.
+    return503OnClosing: false,
   });
 
   // Allow empty JSON body (sends {} instead of erroring with FST_ERR_CTP_EMPTY_JSON_BODY)
@@ -2154,6 +2157,9 @@ export function buildServer() {
       done(err, undefined);
     }
   });
+
+  const tier = resolveApiTier();
+  registerApiTier(app, tier);
 
   // Prisma lifecycle
   app.addHook("onClose", async () => {
@@ -2183,7 +2189,8 @@ export function buildServer() {
   // WebSocket transport — currently used by the CLI OAuth login modal to
   // stream a PTY between the browser xterm.js terminal and the server-side
   // `claude` / `codex` / `opencode` / `gemini` login process.
-  app.register(websocket, {
+  // The api tier has no sockets of its own; it passes them to the agents tier.
+  if (tier !== "api") app.register(websocket, {
     options: {
       // Login flows occasionally print large QR codes / device codes; cap
       // payloads at 1 MiB so a runaway CLI can't OOM the server.
@@ -2981,7 +2988,7 @@ export function buildServer() {
 
     const organizationId = request.user?.organizationId;
     if (extractedText.trim() && organizationId) {
-      void knowledgeService.ingestDocument({
+      void trackBackground(knowledgeService.ingestDocument({
         content: extractedText,
         pages: derivePagesForIndexing(extractedText, structuredData) ?? undefined,
         title: displayName,
@@ -2992,7 +2999,7 @@ export function buildServer() {
         options: { chunkStrategy: "section-aware" },
       }, request.store!).catch((err: unknown) => {
         request.log.warn({ err }, `Vector indexing failed for uploaded document ${displayName}`);
-      });
+      }));
     }
 
     const completedAt = new Date();
@@ -6395,9 +6402,9 @@ Return ONLY valid JSON — the complete plugin object. No markdown, no explanati
   // ── Knowledge Documents / Pages ────────────────────────────────────────
 
   const scheduleKnowledgeDocumentIndex = (request: FastifyRequest, documentId: string) => {
-    void knowledgeService.indexKnowledgeDocument(documentId, request.store!, request.user?.organizationId ?? undefined).catch((err) => {
+    void trackBackground(knowledgeService.indexKnowledgeDocument(documentId, request.store!, request.user?.organizationId ?? undefined).catch((err) => {
       request.log.error(err, "Knowledge document indexing failed");
-    });
+    }));
   };
 
   app.get("/knowledge/documents", async (request) => {
@@ -6989,6 +6996,9 @@ Return ONLY valid JSON — the complete plugin object. No markdown, no explanati
       console.error("[startup] Failed to clean expired sessions:", err);
     });
     setInterval(() => cleanExpiredSessions(prisma), 60 * 60 * 1000);
+
+    // The api tier runs no agents, and the runs it sees are alive in the agents tier.
+    if (tier === "api") return;
 
     // Clean up orphaned AI runs stuck at "running" from previous server crashes/restarts.
     // On startup, no CLI sessions are actually running, so any "running" AI run is orphaned.

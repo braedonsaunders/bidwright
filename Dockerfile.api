@@ -88,10 +88,10 @@ FROM mirror.gcr.io/library/node:22-bookworm-slim AS runner
 RUN corepack enable
 # bubblewrap is the per-tenant CLI sandbox primitive used by
 # BubblewrappedHost whenever BIDWRIGHT_MODE=server.
-# The Debian package installs /usr/bin/bwrap setuid-root by default. Production
-# uses AppKit's launcherIdentity to invoke bubblewrap as an unprivileged UID;
-# AppKit drops capabilities before the agent command starts. Re-assert the
-# setuid bit defensively in case a future Debian build changes the default.
+# Production uses AppKit's launcherIdentity to invoke it as an unprivileged UID.
+# It must not be setuid: bubblewrap 0.12 dropped setuid support and refuses to
+# start that way. It builds the sandbox in a user namespace instead, which the
+# host has to allow (docs/deployment/ubuntu-docker.md).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-venv \
@@ -109,7 +109,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     bubblewrap \
     util-linux \
     && rm -rf /var/lib/apt/lists/* \
-    && chmod u+s /usr/bin/bwrap \
+    && chmod u-s /usr/bin/bwrap \
     && /usr/bin/bwrap --version
 COPY --from=libredwg-builder /usr/local/bin/dwg2dxf /usr/local/bin/dwg2dxf
 COPY --from=libredwg-builder /usr/local/bin/dwgread /usr/local/bin/dwgread

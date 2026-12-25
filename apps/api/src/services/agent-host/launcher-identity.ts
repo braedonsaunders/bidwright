@@ -23,7 +23,7 @@ function parseId(
 }
 
 /**
- * Identity used only to invoke AppKit's setuid bubblewrap launcher. The API
+ * Identity used only to invoke AppKit's bubblewrap launcher. The API
  * itself may remain root so it can access existing project storage, while
  * every agent command begins from an explicitly unprivileged identity.
  */

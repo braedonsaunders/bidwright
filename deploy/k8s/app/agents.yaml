@@ -1,0 +1,61 @@
+# The one copy that owns the AI runs. On an update it stops taking new runs, finishes the ones it has
+# (up to an hour), and only then is replaced. The api copies wait for it meanwhile.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: agents, labels: {app: agents}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  progressDeadlineSeconds: 4500
+  selector: {matchLabels: {app: agents}}
+  template:
+    metadata: {labels: {app: agents}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 3700
+      # Leave a dead machine after half a minute instead of five.
+      tolerations:
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      initContainers:
+        - name: agent-home
+          image: bidwright-api
+          command: [sh, /app/scripts/deploy/prepare-runtime-storage.sh]
+          env: [{name: AGENT_HOME_ROOT, value: /data/agent-home}]
+          volumeMounts: [{name: agent-home, mountPath: /data/agent-home}]
+      containers:
+        - name: agents
+          image: bidwright-api
+          workingDir: /app/apps/api
+          command: [node, --import, tsx, src/index.ts]
+          # The bubblewrap sandbox around every agent makes user namespaces and mounts, which the default profiles
+          # block. It needs no added capabilities.
+          securityContext:
+            seccompProfile: {type: Unconfined}
+            appArmorProfile: {type: Unconfined}
+          envFrom: [{configMapRef: {name: bidwright}}, {configMapRef: {name: bidwright-release}}, {secretRef: {name: bidwright}}]
+          env:
+            - {name: API_PORT, value: "3001"}
+            - {name: DATA_DIR, value: /data}
+            - {name: AGENT_HOME_ROOT, value: /data/agent-home}
+            - {name: BIDWRIGHT_API_TIER, value: agents}
+            - {name: BIDWRIGHT_SKIP_BOOTSTRAP_MIGRATIONS, value: "1"}
+            - {name: BIDWRIGHT_DRAIN_SECONDS, value: "3600"}
+          ports: [{name: http, containerPort: 3001}]
+          startupProbe: {httpGet: {path: /health, port: http}, periodSeconds: 2, timeoutSeconds: 5, failureThreshold: 90}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5, timeoutSeconds: 5}
+          livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 30, timeoutSeconds: 15, failureThreshold: 10}
+          resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {memory: 6Gi}}
+          volumeMounts: [{name: data, mountPath: /data}, {name: agent-home, mountPath: /data/agent-home}]
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: data}}
+        - {name: agent-home, persistentVolumeClaim: {claimName: agent-home}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agents}
+spec:
+  publishNotReadyAddresses: true  # keep reaching it while it finishes its runs
+  selector: {app: agents}
+  ports: [{name: http, port: 3001, targetPort: http}]

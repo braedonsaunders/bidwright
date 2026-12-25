@@ -1,0 +1,7 @@
+# The only place image versions are set. The release workflow writes the digests.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - {name: bidwright-api, newName: ghcr.io/braedonsaunders/bidwright-api, newTag: latest}
+  - {name: bidwright-web, newName: ghcr.io/braedonsaunders/bidwright-web, newTag: latest}
+  - {name: bidwright-worker, newName: ghcr.io/braedonsaunders/bidwright-worker, newTag: latest}

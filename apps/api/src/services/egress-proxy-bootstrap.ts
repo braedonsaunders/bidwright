@@ -2,7 +2,7 @@
  * Lifecycle glue for the egress allowlist proxy.
  *
  * Multi-tenant server mode runs the proxy as a sidecar inside the api
- * process: started once at boot, stopped on graceful shutdown. The
+ * process: started once at boot, and ends with the process. The
  * BubblewrappedHost reads the running instance to inject `HTTPS_PROXY`
  * env vars into every spawned CLI session so traffic is funneled through
  * the proxy and onto an explicit allowlist.
@@ -25,8 +25,7 @@ function isMultitenantServer(): boolean {
 
 /**
  * Start the egress proxy if and only if we're in multi-tenant server
- * mode. Idempotent — safe to call multiple times. The shutdown hook is
- * registered once on first start.
+ * mode. Idempotent — safe to call multiple times.
  */
 export async function ensureEgressProxyForMultitenant(opts: {
   apiBaseUrl: string;
@@ -35,13 +34,8 @@ export async function ensureEgressProxyForMultitenant(opts: {
   if (runningProxy) return runningProxy;
   const proxy = await startEgressProxy({ apiBaseUrl: opts.apiBaseUrl });
   runningProxy = proxy;
-  // Best-effort graceful shutdown — flush logs and stop accepting new
-  // connections so existing tunnels (in-flight LLM calls) finish.
-  for (const sig of ["SIGINT", "SIGTERM"] as const) {
-    process.once(sig, () => {
-      void proxy.close().catch(() => {});
-    });
-  }
+  // No signal handler here: on a stop signal the API first finishes its running
+  // agents, and they need this proxy until the process ends (src/index.ts).
   return proxy;
 }
 

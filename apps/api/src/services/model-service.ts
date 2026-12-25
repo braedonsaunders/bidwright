@@ -1,3 +1,4 @@
+import { trackBackground } from "./api-tier.js";
 import { aggregatePersistedElements, persistedSolidMetrics } from "./model-metrics.js";
 import { getDwgConverterStatus } from "./dwg-processing-service.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -1576,6 +1577,7 @@ export function startProjectModelScan(projectId: string, ingestSettings: ModelIn
   // The chain must survive a failed scan — swallow so the next enqueue runs.
   scanChain = run.catch(() => {});
   runningScans.set(projectId, run);
+  void trackBackground(scanChain);
   return state;
 }
 
@@ -1642,6 +1644,7 @@ function startViewerPreparation(source: ModelSource, settings: ModelIngestSettin
     })
     .finally(() => activeViewerPreparations.delete(modelId));
   activeViewerPreparations.set(modelId, run);
+  void trackBackground(run.catch(() => {}));
 }
 
 export async function prepareProjectModelViewer(

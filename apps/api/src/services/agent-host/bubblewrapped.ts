@@ -14,9 +14,9 @@
  *   • file isolation between tenants (A user can't read B's project files)
  *   • no leakage of host secrets via /etc, /home, /root, /var
  *   • no leakage of one user's CLI auth into another user's spawn
- * bubblewrap covers all three with Linux user / mount namespaces, and ships
- * setuid root by default on Debian-based distros (no `--privileged` flag
- * needed at the container level).
+ * bubblewrap covers all three with Linux user / mount namespaces. It runs as an
+ * ordinary user, so the container needs no extra capabilities; the host must
+ * allow unprivileged user namespaces.
  *
  * What we deliberately do NOT do:
  *   • Block network — the agent needs to call the LLM API and our MCP
